@@ -40,7 +40,7 @@ router.post("/editCourse", auth, isInstructor, editCourse)
 
 router.get("/getInstructorCourses", auth, isInstructor, getInstructorCourses)
 
-router.delete("/deleteCourse", deleteCourse)
+router.delete("/deleteCourse", auth, isInstructor, deleteCourse)
 
 router.post("/updateCourseProgress",auth,isStudent,updateCourseProgress);
 

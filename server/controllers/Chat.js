@@ -91,6 +91,7 @@ async function buildCourseContent(courseId, userId) {
 }
 
 exports.chat = async (req, res) => {
+  let reserved = null;
   try {
     const { messages, courseId } = req.body;
 
@@ -110,13 +111,22 @@ exports.chat = async (req, res) => {
     // ---- per-user daily limit ----
     const who = identify(req);
     const date = new Date().toISOString().slice(0, 10);
-    const usage = await ChatUsage.findOne({ key: who.key, date });
-    if (usage && usage.count >= who.limit) {
+    // take a slot before calling gemini, in one atomic step, so a burst can't all pass the check
+    // when the limit is hit the filter matches nothing and the upsert hits the unique index
+    try {
+      await ChatUsage.findOneAndUpdate(
+        { key: who.key, date, count: { $lt: who.limit } },
+        { $inc: { count: 1 } },
+        { upsert: true }
+      );
+    } catch (err) {
+      if (err.code !== 11000) throw err;
       return res.status(429).json({
         success: false,
         message: `You've reached your daily limit of ${who.limit} messages. Please try again tomorrow.`,
       });
     }
+    reserved = { key: who.key, date };
 
     // ---- build live context ----
     const catalog = await buildCatalogContext();
@@ -159,16 +169,11 @@ exports.chat = async (req, res) => {
     const result = await model.generateContent({ contents });
     const text = result.response.text();
 
-    // ---- record usage only after a successful reply ----
-    await ChatUsage.findOneAndUpdate(
-      { key: who.key, date },
-      { $inc: { count: 1 } },
-      { upsert: true }
-    );
-
     return res.status(200).json({ success: true, message: text });
   } catch (error) {
     console.error("Chat error:", error);
+    // gemini failed, give the slot back
+    if (reserved) await ChatUsage.updateOne(reserved, { $inc: { count: -1 } }).catch(() => {});
     return res
       .status(500)
       .json({ success: false, message: "Failed to get AI response" });

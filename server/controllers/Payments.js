@@ -6,6 +6,7 @@ const { courseEnrollmentEmail } = require("../mail/templates/courseEnrollmentEma
 const { paymentSuccessEmail } = require("../mail/templates/paymentSuccessEmail");
 const crypto = require("crypto");
 const CourseProgress = require("../models/CourseProgress")
+const Order = require("../models/Order")
 
 exports.capturePayment = async (req, res) => {
     const { courses } = req.body;
@@ -40,7 +41,7 @@ exports.capturePayment = async (req, res) => {
             }
 
             // Check for enrollment
-            if (course.studentEnrolled.includes(userId)) {
+            if (course.studentEnrolled.some((id) => id.toString() === userId)) {
                 return res.status(200).json({
                     success: false,
                     message: "Student is already enrolled",
@@ -65,6 +66,12 @@ exports.capturePayment = async (req, res) => {
     
     try {
         const paymentResponse = await instance.orders.create(options);
+        await Order.create({
+            razorpayOrderId: paymentResponse.id,
+            user: userId,
+            courses,
+            amount: totalAmount,
+        });
         res.json({
             success: true,
             message: paymentResponse,
@@ -96,7 +103,19 @@ exports.verifyPayment = async (req, res) => {
         .digest("hex");
 
     if (expectedSignature === razorpay_signature) {
-        await enrollStudent(courses, userId, res);
+        // only this user's unused order counts, and the courses come from the order, not the request
+        const order = await Order.findOneAndUpdate(
+            { razorpayOrderId: razorpay_order_id, user: userId, status: "created" },
+            { status: "paid", razorpayPaymentId: razorpay_payment_id },
+            { new: true }
+        );
+        if (!order) {
+            return res.status(400).json({
+                success: false,
+                message: "Order not found or already used",
+            });
+        }
+        await enrollStudent(order.courses.map(String), userId, res);
         return res.status(200).json({
             success: true,
             message: "Payment Verified",
@@ -121,7 +140,7 @@ const enrollStudent = async (courses, userId, res) => {
         try {
             const enrolledCourse = await Course.findOneAndUpdate(
                 { _id: courseId },
-                { $push: { studentEnrolled: userId } }, // Corrected to studentEnrolled
+                { $addToSet: { studentEnrolled: userId } },
                 { new: true }
             );
 
@@ -140,7 +159,7 @@ const enrollStudent = async (courses, userId, res) => {
 
             const enrolledStudent = await User.findByIdAndUpdate(
                 userId,
-                { $push: { courses: courseId } },
+                { $addToSet: { courses: courseId } },
                 { new: true }
             );
 

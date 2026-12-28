@@ -189,7 +189,7 @@ exports.getCourseDetails = async(req, res) => {
                                         path:"courseContent",
                                         populate:{
                                             path:"subSection",
-                                            select: "-viedoUrl"
+                                            select: "-videoUrl"
                                         },
                                     }).exec();
         
@@ -396,6 +396,13 @@ exports.deleteCourse = async(req,res) => {
         if(!course){
             return res.status(400).json({
                 message:"course not found",
+            })
+        }
+
+        if(course.instructor.toString() !== req.user.id){
+            return res.status(403).json({
+                success:false,
+                message:"You can only delete your own course",
             })
         }
 
