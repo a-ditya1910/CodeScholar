@@ -82,7 +82,7 @@ exports.categoryPageDetails = async (req, res) => {
       const allCategories = await Category.find().populate({
           path: "courses",
           match: { status: "Published" },
-          populate: { path: "instructor" },
+          populate: { path: "instructor", select: "firstName lastName image" },
       }).exec();
 
       const allCourses = allCategories.flatMap(category => category.courses);

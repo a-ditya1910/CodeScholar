@@ -66,4 +66,16 @@ const userSchema = new mongoose.Schema(
     {timestamps:true}
 );
 
+// never send these to the client, even when populated inside another doc
+const hideSecrets = {
+    transform: (doc, ret) => {
+        delete ret.password;
+        delete ret.token;
+        delete ret.resetPasswordExpires;
+        return ret;
+    },
+};
+userSchema.set("toJSON", hideSecrets);
+userSchema.set("toObject", hideSecrets);
+
 module.exports = mongoose.model("User",userSchema);
